@@ -481,6 +481,41 @@ async def reset_assistant_password(aid: int, db=Depends(get_db), tok=Depends(adm
     if not row: raise HTTPException(404, "Staff doctor not found")
     return {"password": new_pw}
 
+# ── Deleting accounts (admin) ─────────────────────────────────────────────────
+# Accounts that have done any work stay in the records — deactivate those instead, so
+# history (who referred, scheduled, planned or edited what) is never lost.
+@app.delete("/api/doctors/{did}")
+async def delete_doctor(did: int, db=Depends(get_db), tok=Depends(admin_only)):
+    if not await db.fetchval("SELECT 1 FROM doctors WHERE id=$1", did): raise HTTPException(404, "Doctor not found")
+    if await db.fetchval("SELECT COUNT(*) FROM patients WHERE doctor_id=$1", did):
+        raise HTTPException(400, "Cannot delete this doctor: they have patients registered. Deactivate the account instead.")
+    await db.execute("DELETE FROM doctors WHERE id=$1", did)
+    return {"ok": True}
+
+@app.delete("/api/rtts/{rid}")
+async def delete_rtt(rid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    if not await db.fetchval("SELECT 1 FROM rtts WHERE id=$1", rid): raise HTTPException(404, "RTT not found")
+    if await db.fetchval("SELECT COUNT(*) FROM sim_orders WHERE rtt_id=$1", rid):
+        raise HTTPException(400, "Cannot delete this RTT: they have handled simulation orders. Deactivate the account instead.")
+    await db.execute("DELETE FROM rtts WHERE id=$1", rid)
+    return {"ok": True}
+
+@app.delete("/api/physicists/{phid}")
+async def delete_physicist(phid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    if not await db.fetchval("SELECT 1 FROM physicists WHERE id=$1", phid): raise HTTPException(404, "Physicist not found")
+    if await db.fetchval("SELECT COUNT(*) FROM clinical_orders WHERE physicist_id=$1", phid):
+        raise HTTPException(400, "Cannot delete this physicist: they have planned clinical orders. Deactivate the account instead.")
+    await db.execute("DELETE FROM physicists WHERE id=$1", phid)
+    return {"ok": True}
+
+@app.delete("/api/assistants/{aid}")
+async def delete_assistant(aid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    if not await db.fetchval("SELECT 1 FROM assistants WHERE id=$1", aid): raise HTTPException(404, "Staff doctor not found")
+    if await db.fetchval("SELECT COUNT(*) FROM order_messages WHERE sender_role='assistant' AND sender_id=$1", aid):
+        raise HTTPException(400, "Cannot delete this staff doctor: they have messages or edits on orders. Deactivate the account instead.")
+    await db.execute("DELETE FROM assistants WHERE id=$1", aid)
+    return {"ok": True}
+
 # ── Assistant doctor: incoming sim + clinical orders from all referring doctors ──
 @app.get("/api/assistant/orders")
 async def assistant_orders(db=Depends(get_db), tok=Depends(assistant_or_admin)):
@@ -540,6 +575,59 @@ async def create_patient(body: PatientCreate, db=Depends(get_db), tok=Depends(do
     # create empty milestones row
     await db.execute("INSERT INTO milestones(patient_id) VALUES($1)", r["id"])
     return {"id":r["id"]}
+
+# ── Deleting patients (admin) ─────────────────────────────────────────────────
+@app.delete("/api/patients/{pid}")
+async def delete_patient(pid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    """Safe delete: only for a patient with no orders and no payments (e.g. registered by mistake)."""
+    if not await db.fetchval("SELECT 1 FROM patients WHERE id=$1", pid): raise HTTPException(404, "Patient not found")
+    if (await db.fetchval("SELECT COUNT(*) FROM sim_orders WHERE patient_id=$1", pid)
+            or await db.fetchval("SELECT COUNT(*) FROM clinical_orders WHERE patient_id=$1", pid)):
+        raise HTTPException(400, "Cannot delete patient: orders already exist. Only patients with no service activity can be deleted.")
+    if await db.fetchval("SELECT COUNT(*) FROM payments WHERE billing_id IN (SELECT id FROM billing WHERE patient_id=$1)", pid):
+        raise HTTPException(400, "Cannot delete patient: payment records exist.")
+    async with db.transaction():
+        await db.execute("DELETE FROM doctor_earnings WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM billing WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM cost_estimate_items WHERE estimate_id IN (SELECT id FROM cost_estimates WHERE patient_id=$1)", pid)
+        await db.execute("DELETE FROM cost_estimates WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM milestones WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM patients WHERE id=$1", pid)
+    return {"ok": True}
+
+@app.delete("/api/patients/{pid}/force")
+async def force_delete_patient(pid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    """Permanently remove a patient and everything recorded for them: orders, discussion
+    messages, attachments, estimates, billing, payments, and the doctor's earnings/transfers
+    for this patient. Irreversible — the UI makes the admin type the patient's name first."""
+    if not await db.fetchval("SELECT 1 FROM patients WHERE id=$1", pid): raise HTTPException(404, "Patient not found")
+    sim_ids  = [r["id"] for r in await db.fetch("SELECT id FROM sim_orders WHERE patient_id=$1", pid)]
+    clin_ids = [r["id"] for r in await db.fetch("SELECT id FROM clinical_orders WHERE patient_id=$1", pid)]
+    files = await db.fetch(
+        """SELECT file_path FROM order_attachments
+           WHERE (order_type='sim' AND order_id=ANY($1::int[])) OR (order_type='clinical' AND order_id=ANY($2::int[]))""",
+        sim_ids, clin_ids)
+    async with db.transaction():
+        # Sim and clinical order ids overlap (there's a sim #3 and a clinical #3), so every
+        # message/attachment delete must match the order TYPE too, or it would wipe another
+        # patient's discussion.
+        for t, ids in (("sim", sim_ids), ("clinical", clin_ids)):
+            if ids:
+                await db.execute("DELETE FROM order_attachments WHERE order_type=$1 AND order_id=ANY($2::int[])", t, ids)
+                await db.execute("DELETE FROM order_messages WHERE order_type=$1 AND order_id=ANY($2::int[])", t, ids)
+        await db.execute("DELETE FROM doctor_transfers WHERE earning_id IN (SELECT id FROM doctor_earnings WHERE patient_id=$1)", pid)
+        await db.execute("DELETE FROM doctor_earnings WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM payments WHERE billing_id IN (SELECT id FROM billing WHERE patient_id=$1)", pid)
+        await db.execute("DELETE FROM billing WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM cost_estimate_items WHERE estimate_id IN (SELECT id FROM cost_estimates WHERE patient_id=$1)", pid)
+        await db.execute("DELETE FROM cost_estimates WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM sim_orders WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM clinical_orders WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM milestones WHERE patient_id=$1", pid)
+        await db.execute("DELETE FROM patients WHERE id=$1", pid)
+    for f in files:
+        (UPLOAD_DIR / f["file_path"]).unlink(missing_ok=True)
+    return {"ok": True}
 
 @app.get("/api/patients/{pid}")
 async def get_patient(pid: int, db=Depends(get_db), tok=Depends(decode_token)):

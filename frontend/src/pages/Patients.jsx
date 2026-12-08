@@ -22,6 +22,22 @@ export default function Patients({ navigate }) {
 
   useEffect(() => { api.patients().then(setPatients).catch(e => console.error(e)).finally(() => setLoadingPatients(false)) }, [])
 
+  async function removePatient(p) {
+    if (!window.confirm(`Delete patient ${p.full_name}?`)) return
+    try {
+      await api.deletePatient(p.id)
+    } catch(e) {
+      // Safe delete refused (orders or payments exist). Offer the full, irreversible delete —
+      // only after the admin types the patient's exact name.
+      const typed = window.prompt(
+        `${e.message}\n\nTo PERMANENTLY delete this patient and ALL their records (orders, messages, attachments, estimates, billing, payments, doctor earnings and transfers), type the patient's name exactly:\n\n${p.full_name}`)
+      if (typed === null) return
+      if (typed.trim() !== p.full_name.trim()) { window.alert('Name did not match — nothing was deleted.'); return }
+      try { await api.forceDeletePatient(p.id) } catch(e2) { window.alert(e2.message); return }
+    }
+    setPatients(await api.patients())
+  }
+
   async function save() {
     if (!form.full_name.trim()) { setError('Patient name is required'); return }
     setSaving(true); setError('')
@@ -143,6 +159,7 @@ export default function Patients({ navigate }) {
                     <td style={{padding:'12px 16px',fontSize:12.5,color:'#4a5a70',borderBottom:'1px solid #f0f4f8'}}>{user?.role==='admin'?(p.doctor_name||'—'):(p.phone||'—')}</td>
                     <td style={{padding:'12px 16px',borderBottom:'1px solid #f0f4f8'}}>
                       <button onClick={e=>{e.stopPropagation();navigate('patient-detail',{patientId:p.id})}} style={{padding:'5px 11px',borderRadius:5,border:'1px solid #dde3ec',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:'#155eef'}}>View →</button>
+                      {user?.role==='admin' && <button onClick={e=>{e.stopPropagation();removePatient(p)}} style={{padding:'5px 11px',borderRadius:5,border:'1px solid #fecdd3',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:'#e11d48',marginLeft:6}}>Delete</button>}
                     </td>
                   </tr>
                 ))}

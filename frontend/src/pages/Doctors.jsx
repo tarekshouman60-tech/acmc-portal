@@ -26,6 +26,12 @@ export default function Doctors() {
     } catch(e) { setError(e.message) } finally { setSaving(false) }
   }
 
+  async function remove(acc) {
+    if (!window.confirm(`Permanently delete the account for ${acc.full_name}? This cannot be undone.`)) return
+    try { await api.deleteDoctor(acc.id); const fresh = await api.doctors(); setDoctors(fresh) }
+    catch(e) { window.alert(e.message) }
+  }
+
   async function toggle(id) {
     await api.toggleDoctor(id)
     const fresh = await api.doctors(); setDoctors(fresh)
@@ -94,6 +100,7 @@ export default function Doctors() {
                       <button onClick={()=>toggle(d.id)} style={{padding:'5px 12px',borderRadius:5,border:'1px solid #dde3ec',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:d.is_active?'#e11d48':'#059669'}}>
                     {d.is_active?'Deactivate':'Activate'}
                   </button>
+                      <button onClick={()=>remove(d)} style={{padding:'5px 12px',borderRadius:5,border:'1px solid #fecdd3',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:'#e11d48',marginLeft:6}}>Delete</button>
                 </td>
               </tr>
             ))}

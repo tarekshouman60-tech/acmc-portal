@@ -26,6 +26,12 @@ export default function RttAccounts() {
     } catch(e) { setError(e.message) } finally { setSaving(false) }
   }
 
+  async function remove(acc) {
+    if (!window.confirm(`Permanently delete the account for ${acc.full_name}? This cannot be undone.`)) return
+    try { await api.deleteRtt(acc.id); const fresh = await api.rtts(); setRtts(fresh) }
+    catch(e) { window.alert(e.message) }
+  }
+
   async function toggle(id) {
     await api.toggleRtt(id)
     const fresh = await api.rtts(); setRtts(fresh)
@@ -84,6 +90,7 @@ export default function RttAccounts() {
                       <button onClick={()=>toggle(r.id)} style={{padding:'5px 12px',borderRadius:5,border:'1px solid #dde3ec',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:r.is_active?'#e11d48':'#059669'}}>
                         {r.is_active?'Deactivate':'Activate'}
                       </button>
+                      <button onClick={()=>remove(r)} style={{padding:'5px 12px',borderRadius:5,border:'1px solid #fecdd3',background:'#fff',cursor:'pointer',fontSize:12,fontWeight:500,color:'#e11d48',marginLeft:6}}>Delete</button>
                     </td>
                   </tr>
                 ))}
