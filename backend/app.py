@@ -448,7 +448,7 @@ async def reset_physicist_password(pid: int, db=Depends(get_db), tok=Depends(adm
     if not row: raise HTTPException(404, "Physicist not found")
     return {"password": new_pw}
 
-# ── Assistant doctor accounts (admin) ─────────────────────────────────────────
+# ── Staff doctor accounts (admin) — internal role name "assistant" ─────────────────────────────────────────
 @app.get("/api/assistants")
 async def list_assistants(db=Depends(get_db), tok=Depends(admin_only)):
     rows = await db.fetch("SELECT id,full_name,email,username,phone,is_active,created_at FROM assistants ORDER BY full_name")
@@ -478,7 +478,7 @@ async def reset_assistant_password(aid: int, db=Depends(get_db), tok=Depends(adm
     new_pw = gen_password()
     pw_hash = bcrypt.hashpw(new_pw.encode(), bcrypt.gensalt()).decode()
     row = await db.fetchrow("UPDATE assistants SET password_hash=$1 WHERE id=$2 RETURNING id", pw_hash, aid)
-    if not row: raise HTTPException(404, "Assistant not found")
+    if not row: raise HTTPException(404, "Staff doctor not found")
     return {"password": new_pw}
 
 # ── Assistant doctor: incoming sim + clinical orders from all referring doctors ──

@@ -20,7 +20,7 @@ const ADMIN_NAV = [
   { id:'doctors',    icon:'👨‍⚕️', label:'Doctor Accounts' },
   { id:'rtt-accounts', icon:'🧑‍⚕️', label:'RTT Accounts' },
   { id:'physicist-accounts', icon:'🧬', label:'Physicist Accounts' },
-  { id:'assistant-accounts', icon:'🩺', label:'Assistant Doctor Accounts' },
+  { id:'assistant-accounts', icon:'🩺', label:'Staff Doctor Accounts' },
   { id:'earnings',   icon:'💵', label:'Doctor Earnings' },
 ]
 const RTT_NAV = [
@@ -89,7 +89,7 @@ export default function Layout({ page, navigate, children }) {
             <div style={{width:30,height:30,borderRadius:'50%',background:'rgba(255,255,255,.14)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11.5,fontWeight:700,color:'#fff',flexShrink:0,boxShadow:'inset 0 0 0 1px rgba(255,255,255,.15)'}}>{initials||'?'}</div>
             <div style={{minWidth:0}}>
               <div style={{color:'rgba(255,255,255,.92)',fontSize:12.5,fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{user?.full_name}</div>
-              <div style={{color:'rgba(255,255,255,.42)',fontSize:10.5,textTransform:'uppercase',letterSpacing:'.05em'}}>{user?.role}</div>
+              <div style={{color:'rgba(255,255,255,.42)',fontSize:10.5,textTransform:'uppercase',letterSpacing:'.05em'}}>{user?.role==='assistant' ? 'staff doctor' : user?.role}</div>
             </div>
           </div>
           <button onClick={()=>navigate('change-password')}

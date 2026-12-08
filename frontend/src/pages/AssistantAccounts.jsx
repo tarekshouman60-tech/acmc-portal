@@ -35,19 +35,19 @@ export default function AssistantAccounts() {
     <div>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:20}}>
         <div>
-          <h1 style={{fontSize:22,fontWeight:700}}>Assistant Doctor Accounts</h1>
-          <p style={{color:'#4a5a70',fontSize:13,marginTop:3}}>{assistants.length} registered assistant doctor{assistants.length!==1?'s':''}</p>
+          <h1 style={{fontSize:22,fontWeight:700}}>Staff Doctor Accounts</h1>
+          <p style={{color:'#4a5a70',fontSize:13,marginTop:3}}>{assistants.length} registered staff doctor{assistants.length!==1?'s':''}</p>
         </div>
-        <button onClick={()=>{setEditId(null);setForm(EMPTY);setError('');setShowForm(true)}} style={{padding:'9px 18px',borderRadius:7,border:'none',background:'#155eef',color:'#fff',cursor:'pointer',fontSize:13,fontWeight:600}}>+ Add Assistant Doctor</button>
+        <button onClick={()=>{setEditId(null);setForm(EMPTY);setError('');setShowForm(true)}} style={{padding:'9px 18px',borderRadius:7,border:'none',background:'#155eef',color:'#fff',cursor:'pointer',fontSize:13,fontWeight:600}}>+ Add Staff Doctor</button>
       </div>
 
       {showForm && (
         <div style={{background:'#fff',border:'1px solid #e7ebf1',boxShadow:'0 2px 6px rgba(15,23,42,.06),0 14px 32px -12px rgba(21,94,239,.28)',borderRadius:14,padding:20,marginBottom:14}}>
-          <div style={{fontWeight:600,fontSize:13,marginBottom:14}}>{editId?'Edit account':'New Assistant Doctor Account'}</div>
+          <div style={{fontWeight:600,fontSize:13,marginBottom:14}}>{editId?'Edit account':'New Staff Doctor Account'}</div>
           {error && <div style={{background:'#ffe4e6',color:'#e11d48',borderRadius:6,padding:'9px 13px',fontSize:13,marginBottom:12}}>{error}</div>}
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:13,marginBottom:13}}>
             <FL label="Full name *"><input style={inp} value={form.full_name} onChange={e=>setForm(f=>({...f,full_name:e.target.value}))} placeholder="Full name"/></FL>
-            <FL label="Email *"><input style={inp} type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} placeholder="assistant@acmc.eg"/></FL>
+            <FL label="Email *"><input style={inp} type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} placeholder="staff.doctor@acmc.eg"/></FL>
             <FL label="Username *"><input style={inp} autoCapitalize="none" value={form.username} onChange={e=>setForm(f=>({...f,username:e.target.value}))} placeholder="Login username"/></FL>
             <FL label="Mobile"><input style={inp} value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))}/></FL>
             <FL label={editId?"New password (leave blank to keep)":"Password *"}><input style={inp} type="password" value={form.password} onChange={e=>setForm(f=>({...f,password:e.target.value}))} placeholder="Temporary password"/></FL>
@@ -61,7 +61,7 @@ export default function AssistantAccounts() {
 
       <div style={{background:'#fff',border:'1px solid #e7ebf1',boxShadow:'0 2px 6px rgba(15,23,42,.06),0 14px 32px -12px rgba(21,94,239,.28)',borderRadius:14,overflow:'hidden'}}>
         {assistants.length===0
-          ? <div style={{padding:32,textAlign:'center',color:'#8898aa',fontSize:13}}>No assistant doctor accounts yet.</div>
+          ? <div style={{padding:32,textAlign:'center',color:'#8898aa',fontSize:13}}>No staff doctor accounts yet.</div>
           : <table style={{width:'100%',borderCollapse:'collapse'}}>
               <thead><tr style={{background:'#f7f9fc'}}>
                 {['Name','Username','Email','Mobile','Joined','Status','Action'].map(h=>(
