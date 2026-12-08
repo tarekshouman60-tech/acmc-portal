@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useAuth } from '../App.jsx'
 import { api } from '../api.js'
 
-const BADGE_NAV_ID = { physicist:'physicist-planning', rtt:'rtt-schedule', doctor:'my-orders', admin:'all-orders' }
+const BADGE_NAV_ID = { physicist:'physicist-planning', rtt:'rtt-schedule', doctor:'my-orders', admin:'all-orders', assistant:'assistant-orders' }
 
 const DOCTOR_NAV = [
   { id:'dashboard', icon:'📊', label:'Dashboard' },
@@ -20,10 +20,14 @@ const ADMIN_NAV = [
   { id:'doctors',    icon:'👨‍⚕️', label:'Doctor Accounts' },
   { id:'rtt-accounts', icon:'🧑‍⚕️', label:'RTT Accounts' },
   { id:'physicist-accounts', icon:'🧬', label:'Physicist Accounts' },
+  { id:'assistant-accounts', icon:'🩺', label:'Assistant Doctor Accounts' },
   { id:'earnings',   icon:'💵', label:'Doctor Earnings' },
 ]
 const RTT_NAV = [
   { id:'rtt-schedule', icon:'🗓️', label:'Simulation Schedule' },
+]
+const ASSISTANT_NAV = [
+  { id:'assistant-orders', icon:'📥', label:'Incoming Orders' },
 ]
 const PHYSICIST_NAV = [
   { id:'physicist-planning', icon:'🧮', label:'Treatment Planning' },
@@ -34,6 +38,7 @@ export default function Layout({ page, navigate, children }) {
   const nav = user?.role === 'admin' ? ADMIN_NAV
     : user?.role === 'rtt' ? RTT_NAV
     : user?.role === 'physicist' ? PHYSICIST_NAV
+    : user?.role === 'assistant' ? ASSISTANT_NAV
     : DOCTOR_NAV
   const [unread, setUnread] = useState(0)
   const badgeNavId = BADGE_NAV_ID[user?.role]

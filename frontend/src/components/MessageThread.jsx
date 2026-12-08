@@ -52,6 +52,7 @@ export default function MessageThread({ orderType, orderId, title="Discussion" }
   // Address the note to the other side of the conversation, based on who is viewing.
   const otherParty = user?.role === 'doctor' ? (orderType === 'sim' ? 'RTT' : 'the physicist')
     : user?.role === 'rtt' || user?.role === 'physicist' ? 'the oncologist'
+    : user?.role === 'assistant' ? 'the referring doctor'
     : (orderType === 'sim' ? 'RTT' : 'the physicist/oncologist')
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(true)

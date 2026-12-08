@@ -19,6 +19,8 @@ import RttSchedule from './pages/RttSchedule.jsx'
 import RttAccounts from './pages/RttAccounts.jsx'
 import PhysicistPlanning from './pages/PhysicistPlanning.jsx'
 import PhysicistAccounts from './pages/PhysicistAccounts.jsx'
+import AssistantAccounts from './pages/AssistantAccounts.jsx'
+import AssistantOrders from './pages/AssistantOrders.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 
 export const AuthCtx = createContext(null)
@@ -40,6 +42,7 @@ export default function App() {
     if (page !== 'dashboard') return
     if (user?.role === 'rtt') setPage('rtt-schedule')
     else if (user?.role === 'physicist') setPage('physicist-planning')
+    else if (user?.role === 'assistant') setPage('assistant-orders')
   }, [user])
 
   function navigate(p, pr={}) { setPage(p); setParams(pr) }
@@ -49,7 +52,7 @@ export default function App() {
 
   function renderPage() {
     switch(page) {
-      case 'dashboard':      return user.role === 'rtt' ? <RttSchedule/> : user.role === 'physicist' ? <PhysicistPlanning/> : <Dashboard navigate={navigate}/>
+      case 'dashboard':      return user.role === 'rtt' ? <RttSchedule/> : user.role === 'physicist' ? <PhysicistPlanning/> : user.role === 'assistant' ? <AssistantOrders/> : <Dashboard navigate={navigate}/>
       case 'patients':       return <Patients navigate={navigate}/>
       case 'patient-detail': return <PatientDetail navigate={navigate} patientId={params.patientId}/>
       case 'sim-order':      return <SimOrder key={params.patientId} navigate={navigate} patientId={params.patientId}/>
@@ -67,6 +70,8 @@ export default function App() {
       case 'rtt-accounts':    return <RttAccounts/>
       case 'physicist-planning': return <PhysicistPlanning/>
       case 'physicist-accounts': return <PhysicistAccounts/>
+      case 'assistant-orders':   return <AssistantOrders/>
+      case 'assistant-accounts': return <AssistantAccounts/>
       default:               return <Dashboard navigate={navigate}/>
     }
   }

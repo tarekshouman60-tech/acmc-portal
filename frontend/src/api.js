@@ -89,6 +89,13 @@ export const api = {
   togglePhysicist: (id) => req('PATCH',`/physicists/${id}/toggle`),
   resetPhysicistPassword: (id) => req('POST',`/physicists/${id}/reset-password`),
   physicistClinicalOrders: () => req('GET','/physicist/clinical-orders'),
+  assistants: () => req('GET','/assistants'),
+  createAssistant: (data) => req('POST','/assistants',data),
+  updateAssistant: (id,data) => req('PATCH',`/assistants/${id}`,data),
+  toggleAssistant: (id) => req('PATCH',`/assistants/${id}/toggle`),
+  resetAssistantPassword: (id) => req('POST',`/assistants/${id}/reset-password`),
+  assistantOrders: () => req('GET','/assistant/orders'),
+  assistantReceiveOrder: (type,id) => req('PATCH',`/assistant/orders/${type}/${id}/receive`),
   updatePhysicistClinicalOrder: (id, data) => req('PATCH',`/physicist/clinical-orders/${id}`,data),
 
   uploadAttachment: (orderType, orderId, kind, fileOrBlob, filename, messageId) => uploadFile(orderType, orderId, kind, fileOrBlob, filename, messageId),

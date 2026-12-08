@@ -62,7 +62,11 @@ def physicist_or_admin(tok=Depends(decode_token)):
     if tok["role"] not in ("physicist","admin"): raise HTTPException(403)
     return tok
 
-ROLE_TABLE = {"admin":"admins","doctor":"doctors","rtt":"rtts","physicist":"physicists"}
+def assistant_or_admin(tok=Depends(decode_token)):
+    if tok["role"] not in ("assistant","admin"): raise HTTPException(403)
+    return tok
+
+ROLE_TABLE = {"admin":"admins","doctor":"doctors","rtt":"rtts","physicist":"physicists","assistant":"assistants"}
 
 # ── models ────────────────────────────────────────────────────────────────────
 class LoginReq(BaseModel):
@@ -184,6 +188,9 @@ async def login(req: LoginReq, db=Depends(get_db)):
     row = await db.fetchrow("SELECT id,password_hash FROM physicists WHERE (lower(email)=lower($1) OR lower(username)=lower($1)) AND is_active=true", req.email)
     if row and bcrypt.checkpw(req.password.encode(), row["password_hash"].encode()):
         return {"token": make_token(row["id"],"physicist"), "role":"physicist"}
+    row = await db.fetchrow("SELECT id,password_hash FROM assistants WHERE (lower(email)=lower($1) OR lower(username)=lower($1)) AND is_active=true", req.email)
+    if row and bcrypt.checkpw(req.password.encode(), row["password_hash"].encode()):
+        return {"token": make_token(row["id"],"assistant"), "role":"assistant"}
     raise HTTPException(401, "Invalid credentials")
 
 @app.get("/api/auth/me")
@@ -194,6 +201,8 @@ async def me(tok=Depends(decode_token), db=Depends(get_db)):
         r = await db.fetchrow("SELECT id,full_name,email FROM rtts WHERE id=$1", int(tok["sub"]))
     elif tok["role"]=="physicist":
         r = await db.fetchrow("SELECT id,full_name,email FROM physicists WHERE id=$1", int(tok["sub"]))
+    elif tok["role"]=="assistant":
+        r = await db.fetchrow("SELECT id,full_name,email FROM assistants WHERE id=$1", int(tok["sub"]))
     else:
         r = await db.fetchrow("SELECT id,full_name,email,specialty,clinic_affiliation,phone,bank_name,bank_account_name,bank_account_number,bank_iban,bank_swift FROM doctors WHERE id=$1", int(tok["sub"]))
     return dict(r)|{"role":tok["role"]}
@@ -415,6 +424,59 @@ async def reset_physicist_password(pid: int, db=Depends(get_db), tok=Depends(adm
     if not row: raise HTTPException(404, "Physicist not found")
     return {"password": new_pw}
 
+# ── Assistant doctor accounts (admin) ─────────────────────────────────────────
+@app.get("/api/assistants")
+async def list_assistants(db=Depends(get_db), tok=Depends(admin_only)):
+    rows = await db.fetch("SELECT id,full_name,email,username,phone,is_active,created_at FROM assistants ORDER BY full_name")
+    return [dict(r) for r in rows]
+
+@app.post("/api/assistants")
+async def create_assistant(body: PhysicistCreate, db=Depends(get_db), tok=Depends(admin_only)):
+    uname = (body.username or "").strip() or None
+    if uname and await _username_taken(db, uname): raise HTTPException(400, "That username is already in use")
+    pw = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
+    r = await db.fetchrow(
+        "INSERT INTO assistants(full_name,email,password_hash,username,phone) VALUES($1,$2,$3,$4,$5) RETURNING id",
+        body.full_name, body.email, pw, uname, body.phone)
+    return {"id":r["id"]}
+
+@app.patch("/api/assistants/{aid}")
+async def update_assistant(aid: int, body: AccountUpdate, db=Depends(get_db), tok=Depends(admin_only)):
+    return await _update_account(db, "assistants", aid, body, ["full_name","email","phone","username"])
+
+@app.patch("/api/assistants/{aid}/toggle")
+async def toggle_assistant(aid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    await db.execute("UPDATE assistants SET is_active=NOT is_active WHERE id=$1", aid)
+    return {"ok":True}
+
+@app.post("/api/assistants/{aid}/reset-password")
+async def reset_assistant_password(aid: int, db=Depends(get_db), tok=Depends(admin_only)):
+    new_pw = gen_password()
+    pw_hash = bcrypt.hashpw(new_pw.encode(), bcrypt.gensalt()).decode()
+    row = await db.fetchrow("UPDATE assistants SET password_hash=$1 WHERE id=$2 RETURNING id", pw_hash, aid)
+    if not row: raise HTTPException(404, "Assistant not found")
+    return {"password": new_pw}
+
+# ── Assistant doctor: incoming sim + clinical orders from all referring doctors ──
+@app.get("/api/assistant/orders")
+async def assistant_orders(db=Depends(get_db), tok=Depends(assistant_or_admin)):
+    sims = await db.fetch("""SELECT s.id,'sim' as type,s.order_ref,s.status,s.created_at,s.patient_id,
+            s.assistant_received_at, p.full_name as patient, p.diagnosis, d.full_name as doctor, d.phone as doctor_phone
+        FROM sim_orders s JOIN patients p ON p.id=s.patient_id JOIN doctors d ON d.id=s.doctor_id""")
+    clns = await db.fetch("""SELECT c.id,'clinical' as type,c.order_ref,c.status,c.created_at,c.patient_id,
+            c.assistant_received_at, p.full_name as patient, p.diagnosis, d.full_name as doctor, d.phone as doctor_phone
+        FROM clinical_orders c JOIN patients p ON p.id=c.patient_id JOIN doctors d ON d.id=c.doctor_id""")
+    return sorted([dict(r) for r in list(sims)+list(clns)], key=lambda x: x["created_at"], reverse=True)
+
+@app.patch("/api/assistant/orders/{otype}/{oid}/receive")
+async def assistant_receive_order(otype: str, oid: int, db=Depends(get_db), tok=Depends(assistant_or_admin)):
+    if otype not in ("sim","clinical"): raise HTTPException(400, "type must be sim or clinical")
+    table = "sim_orders" if otype == "sim" else "clinical_orders"
+    by = int(tok["sub"]) if tok["role"] == "assistant" else None
+    row = await db.fetchrow(f"UPDATE {table} SET assistant_received_at=COALESCE(assistant_received_at,NOW()), assistant_received_by=COALESCE(assistant_received_by,$1) WHERE id=$2 RETURNING id", by, oid)
+    if not row: raise HTTPException(404)
+    return {"ok": True}
+
 # ── patients ──────────────────────────────────────────────────────────────────
 @app.get("/api/patients")
 async def list_patients(db=Depends(get_db), tok=Depends(decode_token)):
@@ -542,7 +604,7 @@ async def create_sim(body: SimOrderCreate, db=Depends(get_db), tok=Depends(docto
         await db.execute("""UPDATE sim_orders SET positioning=$1,fixation=$2,shields=$3,bolus=$4,bolus_thickness=$5,
            ct_contrast=$6,ct_slice_thickness=$7,ct_scan_region=$8,ct_4d=$9,sgrt=$10,rpm=$11,mri=$12,
            mri_sequence=$13,mri_contrast=$14,mri_slice_thickness=$15,pet_ct=$16,special_orders=$17,
-           notes_to_physics=$18,sim_date_requested=$19,status='pending' WHERE id=$20""",
+           notes_to_physics=$18,sim_date_requested=$19,status='pending',assistant_received_at=NULL WHERE id=$20""",
            body.positioning, body.fixation, body.shields, body.bolus, body.bolus_thickness,
            body.ct_contrast, body.ct_slice_thickness, body.ct_scan_region, body.ct_4d, body.sgrt, body.rpm,
            body.mri, body.mri_sequence, body.mri_contrast, body.mri_slice_thickness, body.pet_ct,
@@ -562,7 +624,7 @@ async def create_sim(body: SimOrderCreate, db=Depends(get_db), tok=Depends(docto
 
 @app.get("/api/sim-orders/{oid}")
 async def get_sim(oid: int, db=Depends(get_db), tok=Depends(decode_token)):
-    if tok["role"] in ("admin","rtt"):
+    if tok["role"] in ("admin","rtt","assistant"):
         r = await db.fetchrow("SELECT s.*,p.full_name as patient_name,d.full_name as doctor_name,d.clinic_affiliation FROM sim_orders s JOIN patients p ON p.id=s.patient_id JOIN doctors d ON d.id=s.doctor_id WHERE s.id=$1", oid)
     else:
         r = await db.fetchrow("SELECT s.*,p.full_name as patient_name FROM sim_orders s JOIN patients p ON p.id=s.patient_id WHERE s.id=$1 AND s.doctor_id=$2", oid, int(tok["sub"]))
@@ -631,7 +693,7 @@ async def create_clinical(body: ClinicalOrderCreate, db=Depends(get_db), tok=Dep
         await db.execute("""UPDATE clinical_orders SET clinical_history=$1,total_dose_gy=$2,fractions=$3,
            duration_weeks=$4,dose_per_fraction_gy=$5,technique=$6,treatment_site=$7,sgrt=$8,dibh=$9,
            igrt=$10,intent=$11,sequence=$12,special_instructions=$13,notes_to_team=$14,
-           prescription_text=$15,status='submitted' WHERE id=$16""",
+           prescription_text=$15,status='submitted',assistant_received_at=NULL WHERE id=$16""",
            body.clinical_history, body.total_dose_gy, body.fractions,
            body.duration_weeks, body.dose_per_fraction_gy, body.technique, body.treatment_site,
            body.sgrt, body.dibh, body.igrt, body.intent, body.sequence,
@@ -651,7 +713,7 @@ async def create_clinical(body: ClinicalOrderCreate, db=Depends(get_db), tok=Dep
 
 @app.get("/api/clinical-orders/{oid}")
 async def get_clinical(oid: int, db=Depends(get_db), tok=Depends(decode_token)):
-    if tok["role"] in ("admin","physicist"):
+    if tok["role"] in ("admin","physicist","assistant"):
         r = await db.fetchrow("SELECT c.*,p.full_name as patient_name,p.date_of_birth,p.gender,d.full_name as doctor_name,d.clinic_affiliation FROM clinical_orders c JOIN patients p ON p.id=c.patient_id JOIN doctors d ON d.id=c.doctor_id WHERE c.id=$1", oid)
     else:
         r = await db.fetchrow("SELECT c.*,p.full_name as patient_name,p.date_of_birth,p.gender FROM clinical_orders c JOIN patients p ON p.id=c.patient_id WHERE c.id=$1 AND c.doctor_id=$2", oid, int(tok["sub"]))
@@ -725,6 +787,8 @@ async def _check_order_access(order_type: str, order_id: int, tok: dict, db) -> 
     if role == "rtt" and order_type == "sim":
         return row
     if role == "physicist" and order_type == "clinical":
+        return row
+    if role == "assistant":
         return row
     raise HTTPException(403, "Not authorized for this order")
 
@@ -839,6 +903,9 @@ async def unread_message_count(db=Depends(get_db), tok=Depends(decode_token)):
     elif role == "rtt":
         rows = await db.fetch(
             "SELECT order_id, COUNT(*) as cnt FROM order_messages WHERE order_type='sim' AND is_flagged=true AND read_at IS NULL AND sender_role != 'rtt' GROUP BY order_id")
+    elif role == "assistant":
+        rows = await db.fetch(
+            "SELECT order_type, order_id, COUNT(*) as cnt FROM order_messages WHERE is_flagged=true AND read_at IS NULL AND sender_role != 'assistant' GROUP BY order_type, order_id")
     else:  # doctor
         did = int(tok["sub"])
         rows = await db.fetch("""
@@ -1700,6 +1767,20 @@ async def startup_migrate():
             ALTER TABLE admins ADD COLUMN IF NOT EXISTS username VARCHAR(60);
             ALTER TABLE rtts ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
             ALTER TABLE physicists ADD COLUMN IF NOT EXISTS phone VARCHAR(30);
+            CREATE TABLE IF NOT EXISTS assistants (
+                id SERIAL PRIMARY KEY,
+                full_name VARCHAR(200) NOT NULL,
+                email VARCHAR(150) UNIQUE NOT NULL,
+                username VARCHAR(60),
+                phone VARCHAR(30),
+                password_hash VARCHAR(255) NOT NULL,
+                is_active BOOLEAN DEFAULT true,
+                created_at TIMESTAMP DEFAULT NOW()
+            );
+            ALTER TABLE sim_orders ADD COLUMN IF NOT EXISTS assistant_received_at TIMESTAMP;
+            ALTER TABLE sim_orders ADD COLUMN IF NOT EXISTS assistant_received_by INTEGER;
+            ALTER TABLE clinical_orders ADD COLUMN IF NOT EXISTS assistant_received_at TIMESTAMP;
+            ALTER TABLE clinical_orders ADD COLUMN IF NOT EXISTS assistant_received_by INTEGER;
             ALTER TABLE doctors ADD COLUMN IF NOT EXISTS referral_fee_pct NUMERIC(5,2) DEFAULT 0;
             ALTER TABLE doctors ALTER COLUMN referral_fee_pct SET DEFAULT 30;
             UPDATE doctors SET referral_fee_pct=30 WHERE referral_fee_pct=0;
