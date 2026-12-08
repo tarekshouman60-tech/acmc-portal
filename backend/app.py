@@ -50,6 +50,30 @@ def doctor_or_admin(tok=Depends(decode_token)):
     if tok["role"] not in ("doctor","admin"): raise HTTPException(403)
     return tok
 
+def order_editor(tok=Depends(decode_token)):
+    # Who may create/edit sim and clinical orders: the referring doctor, admin, or an assistant doctor.
+    if tok["role"] not in ("doctor","admin","assistant"): raise HTTPException(403)
+    return tok
+
+async def _order_patient_doctor(db, tok, patient_id):
+    """Resolve whose order this is. A doctor only edits orders for their own patients; admin and
+    assistant doctors edit on behalf of the patient's referring doctor, so the order stays theirs."""
+    if tok["role"] == "doctor":
+        did = int(tok["sub"])
+        p = await db.fetchrow("SELECT id FROM patients WHERE id=$1 AND doctor_id=$2", patient_id, did)
+        if not p: raise HTTPException(403,"Patient not found")
+        return did
+    p = await db.fetchrow("SELECT doctor_id FROM patients WHERE id=$1", patient_id)
+    if not p: raise HTTPException(404,"Patient not found")
+    return p["doctor_id"]
+
+async def _note_assistant_edit(db, tok, order_type, order_id):
+    # Let the referring doctor see in the discussion thread that an assistant changed their order.
+    if tok["role"] == "assistant":
+        await db.execute(
+            "INSERT INTO order_messages(order_type,order_id,sender_role,sender_id,body,is_flagged) VALUES($1,$2,'assistant',$3,$4,false)",
+            order_type, order_id, int(tok["sub"]), "✏️ I updated this order — please review the changes.")
+
 def admin_only(tok=Depends(decode_token)):
     if tok["role"] != "admin": raise HTTPException(403)
     return tok
@@ -519,7 +543,7 @@ async def create_patient(body: PatientCreate, db=Depends(get_db), tok=Depends(do
 
 @app.get("/api/patients/{pid}")
 async def get_patient(pid: int, db=Depends(get_db), tok=Depends(decode_token)):
-    if tok["role"]=="admin":
+    if tok["role"] in ("admin","assistant"):
         p = await db.fetchrow("SELECT p.*,d.full_name as doctor_name,d.clinic_affiliation FROM patients p JOIN doctors d ON d.id=p.doctor_id WHERE p.id=$1", pid)
     else:
         p = await db.fetchrow("SELECT * FROM patients WHERE id=$1 AND doctor_id=$2", pid, int(tok["sub"]))
@@ -539,6 +563,9 @@ async def get_patient(pid: int, db=Depends(get_db), tok=Depends(decode_token)):
     payments = []
     if billing:
         payments = await db.fetch("SELECT * FROM payments WHERE billing_id=$1 ORDER BY payment_date", billing["id"])
+    if tok["role"] == "assistant":
+        # Assistant doctors handle orders, not money — no estimates/billing/payments.
+        ests, billing, payments, reconciliation = [], None, [], []
     return {
         "patient": dict(p),
         "sim_orders": [dict(r) for r in sims],
@@ -594,21 +621,22 @@ async def _reconcile_estimate(db, sim, clin, estimate_id):
 
 # ── sim orders ────────────────────────────────────────────────────────────────
 @app.post("/api/sim-orders")
-async def create_sim(body: SimOrderCreate, db=Depends(get_db), tok=Depends(doctor_or_admin)):
-    did = int(tok["sub"])
-    p = await db.fetchrow("SELECT id FROM patients WHERE id=$1 AND doctor_id=$2", body.patient_id, did)
-    if not p: raise HTTPException(403,"Patient not found")
+async def create_sim(body: SimOrderCreate, db=Depends(get_db), tok=Depends(order_editor)):
+    did = await _order_patient_doctor(db, tok, body.patient_id)
+    # An assistant's own edit shouldn't bounce the order back to "New" in their inbox.
+    received = datetime.now() if tok["role"] == "assistant" else None
     # Check if existing sim order for this patient — replace if exists
     existing = await db.fetchrow("SELECT id, order_ref FROM sim_orders WHERE patient_id=$1 AND doctor_id=$2 ORDER BY created_at DESC LIMIT 1", body.patient_id, did)
     if existing:
         await db.execute("""UPDATE sim_orders SET positioning=$1,fixation=$2,shields=$3,bolus=$4,bolus_thickness=$5,
            ct_contrast=$6,ct_slice_thickness=$7,ct_scan_region=$8,ct_4d=$9,sgrt=$10,rpm=$11,mri=$12,
            mri_sequence=$13,mri_contrast=$14,mri_slice_thickness=$15,pet_ct=$16,special_orders=$17,
-           notes_to_physics=$18,sim_date_requested=$19,status='pending',assistant_received_at=NULL WHERE id=$20""",
+           notes_to_physics=$18,sim_date_requested=$19,status='pending',assistant_received_at=$21 WHERE id=$20""",
            body.positioning, body.fixation, body.shields, body.bolus, body.bolus_thickness,
            body.ct_contrast, body.ct_slice_thickness, body.ct_scan_region, body.ct_4d, body.sgrt, body.rpm,
            body.mri, body.mri_sequence, body.mri_contrast, body.mri_slice_thickness, body.pet_ct,
-           body.special_orders, body.notes_to_physics, body.sim_date_requested, existing["id"])
+           body.special_orders, body.notes_to_physics, body.sim_date_requested, existing["id"], received)
+        await _note_assistant_edit(db, tok, "sim", existing["id"])
         return {"id":existing["id"],"order_ref":existing["order_ref"],"updated":True}
     ref = gen_ref("SIM")
     r = await db.fetchrow(
@@ -683,21 +711,21 @@ async def rtt_update_sim(oid: int, body: RttSimUpdate, db=Depends(get_db), tok=D
 
 # ── clinical orders ───────────────────────────────────────────────────────────
 @app.post("/api/clinical-orders")
-async def create_clinical(body: ClinicalOrderCreate, db=Depends(get_db), tok=Depends(doctor_or_admin)):
-    did = int(tok["sub"])
-    p = await db.fetchrow("SELECT id FROM patients WHERE id=$1 AND doctor_id=$2", body.patient_id, did)
-    if not p: raise HTTPException(403,"Patient not found")
+async def create_clinical(body: ClinicalOrderCreate, db=Depends(get_db), tok=Depends(order_editor)):
+    did = await _order_patient_doctor(db, tok, body.patient_id)
+    received = datetime.now() if tok["role"] == "assistant" else None
     # Replace if exists
     existing = await db.fetchrow("SELECT id, order_ref FROM clinical_orders WHERE patient_id=$1 AND doctor_id=$2 ORDER BY created_at DESC LIMIT 1", body.patient_id, did)
     if existing:
         await db.execute("""UPDATE clinical_orders SET clinical_history=$1,total_dose_gy=$2,fractions=$3,
            duration_weeks=$4,dose_per_fraction_gy=$5,technique=$6,treatment_site=$7,sgrt=$8,dibh=$9,
            igrt=$10,intent=$11,sequence=$12,special_instructions=$13,notes_to_team=$14,
-           prescription_text=$15,status='submitted',assistant_received_at=NULL WHERE id=$16""",
+           prescription_text=$15,status='submitted',assistant_received_at=$17 WHERE id=$16""",
            body.clinical_history, body.total_dose_gy, body.fractions,
            body.duration_weeks, body.dose_per_fraction_gy, body.technique, body.treatment_site,
            body.sgrt, body.dibh, body.igrt, body.intent, body.sequence,
-           body.special_instructions, body.notes_to_team, body.prescription_text, existing["id"])
+           body.special_instructions, body.notes_to_team, body.prescription_text, existing["id"], received)
+        await _note_assistant_edit(db, tok, "clinical", existing["id"])
         return {"id":existing["id"],"order_ref":existing["order_ref"],"updated":True}
     ref = gen_ref("CLN")
     r = await db.fetchrow(

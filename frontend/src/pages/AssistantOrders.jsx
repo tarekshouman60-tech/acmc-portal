@@ -41,7 +41,7 @@ function OrderDetail({ type, d }) {
   )
 }
 
-export default function AssistantOrders() {
+export default function AssistantOrders({ navigate }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -123,6 +123,12 @@ export default function AssistantOrders() {
               {isOpen && (
                 <div style={{padding:'4px 16px 16px',background:'#f7f9fc'}}>
                   {!detail ? <div style={{padding:16,color:'#8898aa',fontSize:13}}>Loading order…</div> : <>
+                    <div style={{display:'flex',justifyContent:'flex-end',marginBottom:8}}>
+                      <button onClick={()=>navigate(o.type==='sim'?'sim-order':'clinical-order',{patientId:o.patient_id})}
+                        style={{padding:'6px 14px',borderRadius:6,border:'1px solid #155eef',background:'#fff',color:'#155eef',cursor:'pointer',fontSize:12.5,fontWeight:600}}>
+                        ✏️ Edit order
+                      </button>
+                    </div>
                     <OrderDetail type={o.type} d={detail}/>
                     <MessageThread orderType={o.type} orderId={o.id} title={`Discussion with ${o.doctor}`}/>
                   </>}

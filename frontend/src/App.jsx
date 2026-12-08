@@ -52,7 +52,7 @@ export default function App() {
 
   function renderPage() {
     switch(page) {
-      case 'dashboard':      return user.role === 'rtt' ? <RttSchedule/> : user.role === 'physicist' ? <PhysicistPlanning/> : user.role === 'assistant' ? <AssistantOrders/> : <Dashboard navigate={navigate}/>
+      case 'dashboard':      return user.role === 'rtt' ? <RttSchedule/> : user.role === 'physicist' ? <PhysicistPlanning/> : user.role === 'assistant' ? <AssistantOrders navigate={navigate}/> : <Dashboard navigate={navigate}/>
       case 'patients':       return <Patients navigate={navigate}/>
       case 'patient-detail': return <PatientDetail navigate={navigate} patientId={params.patientId}/>
       case 'sim-order':      return <SimOrder key={params.patientId} navigate={navigate} patientId={params.patientId}/>
@@ -70,7 +70,7 @@ export default function App() {
       case 'rtt-accounts':    return <RttAccounts/>
       case 'physicist-planning': return <PhysicistPlanning/>
       case 'physicist-accounts': return <PhysicistAccounts/>
-      case 'assistant-orders':   return <AssistantOrders/>
+      case 'assistant-orders':   return <AssistantOrders navigate={navigate}/>
       case 'assistant-accounts': return <AssistantAccounts/>
       default:               return <Dashboard navigate={navigate}/>
     }

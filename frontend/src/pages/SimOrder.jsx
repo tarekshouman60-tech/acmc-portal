@@ -238,7 +238,7 @@ export default function SimOrder({ navigate, patientId }) {
   return (
     <div>
       <div style={{marginBottom:20}}>
-        <button onClick={()=>navigate(patientId?'patient-detail':'patients',{patientId})} style={{background:'none',border:'none',color:'#155eef',cursor:'pointer',fontSize:13,fontWeight:500,marginBottom:8,padding:0}}>← Back</button>
+        <button onClick={()=>user?.role==='assistant' ? navigate('assistant-orders') : navigate(patientId?'patient-detail':'patients',{patientId})} style={{background:'none',border:'none',color:'#155eef',cursor:'pointer',fontSize:13,fontWeight:500,marginBottom:8,padding:0}}>← Back</button>
         <h1 style={{fontSize:22,fontWeight:700}}>Simulation Order</h1>
         <p style={{color:'#4a5a70',fontSize:13,marginTop:3}}>Fill in all relevant sections then save and print for ACMC.</p>
       </div>
